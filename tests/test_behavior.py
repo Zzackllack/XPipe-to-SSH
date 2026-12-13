@@ -1,4 +1,6 @@
 import contextlib
+import copy
+import fnmatch
 import io
 import json
 import shlex
@@ -7,6 +9,7 @@ import tempfile
 import unittest
 from collections.abc import Iterator
 from pathlib import Path
+from typing import cast
 from unittest import mock
 
 from xpipe_to_ssh import agents, presentation
@@ -79,6 +82,13 @@ def direct_info(**config: object) -> dict[str, object]:
     return {"store": "store-id", "type": "ssh", "name": ["default", "test"], "rawData": raw}
 
 
+def identity_store_of(info: dict[str, object]) -> dict[str, object]:
+    """Reach the mutable identity store inside a direct_info() record."""
+    raw = cast(dict[str, object], info["rawData"])
+    identity = cast(dict[str, object], raw["identity"])
+    return cast(dict[str, object], identity["identityStore"])
+
+
 def proxy_option_value(argv: list[str]) -> str:
     """Return the value of the generated ``-o ProxyCommand=...`` argument."""
     for argument in argv:
@@ -112,6 +122,52 @@ class SingleClient:
 
     def store_info(self, refs: list[str]) -> list[dict[str, object]]:
         return [{**self.info, "store": refs[0]}]
+
+
+VNC_ID = "12345678-1234-1234-1234-123456789abc"
+VNC_SECRET = "VNC-SENTINEL-SECRET"
+
+
+def vnc_info(**config: object) -> dict[str, object]:
+    raw: dict[str, object] = {
+        "type": "vncDirect",
+        "host": "100.100.1.2",
+        "port": 5900,
+        "gateway": None,
+        # Listing and selection errors must never read the identity, let
+        # alone leak this sentinel into any output.
+        "identity": {"type": "ref", "ref": "identity-id"},
+        "password": VNC_SECRET,
+    }
+    raw.update(config)
+    return {"store": VNC_ID, "type": "vncDirect", "name": ["default", "kiosk vnc"], "rawData": raw}
+
+
+def sftp_info() -> dict[str, object]:
+    return {
+        "store": "sftp-id",
+        "type": "sftp",
+        "name": ["default", "files"],
+        "rawData": {"type": "sftp", "host": "files.example.test", "port": 2222},
+    }
+
+
+class MixedClient:
+    """Fake daemon holding several store types, queried by type glob."""
+
+    def __init__(self, infos: list[dict[str, object]]) -> None:
+        self.infos = {str(info["store"]): info for info in infos}
+
+    def store_query(self, **kwargs: object) -> list[str]:
+        pattern = str(kwargs.get("types", "*"))
+        return [
+            ref
+            for ref, info in self.infos.items()
+            if fnmatch.fnmatchcase(str(info.get("type", "")), pattern)
+        ]
+
+    def store_info(self, refs: list[str]) -> list[dict[str, object]]:
+        return [self.infos[ref] for ref in refs]
 
 
 class BehaviorTests(unittest.TestCase):
@@ -151,9 +207,15 @@ class BehaviorTests(unittest.TestCase):
 
         client = FilteredClient()
         self.assertEqual(choose_connection(client, "test")["store"], "store-id")
+        # Discovery queries once per type family (SSH, VNC, SFTP), each
+        # filtered at the daemon by the same name pattern.
         self.assertEqual(
             client.query_args,
-            [{"categories": "**", "stores": "**test**", "types": "ssh*"}],
+            [
+                {"categories": "**", "stores": "**test**", "types": "ssh*"},
+                {"categories": "**", "stores": "**test**", "types": "vnc*"},
+                {"categories": "**", "stores": "**test**", "types": "*sftp*"},
+            ],
         )
 
     def test_json_list_keeps_malformed_port_from_breaking_discovery(self) -> None:
@@ -181,7 +243,8 @@ class BehaviorTests(unittest.TestCase):
 
         client = OlderClient()
         self.assertEqual(choose_connection(client, "test")["store"], "store-id")
-        self.assertEqual(client.patterns, ["**test**", "**"])
+        # One filtered attempt per discovery family, then one broad retry each.
+        self.assertEqual(client.patterns, ["**test**"] * 3 + ["**"] * 3)
 
     def test_json_not_found_error_has_stable_code(self) -> None:
         output = io.StringIO()
@@ -457,7 +520,12 @@ class BehaviorTests(unittest.TestCase):
 
         self.assertEqual(result, 0)
         self.assertEqual(
-            client.query_args, [{"categories": "**", "stores": "**ggl**", "types": "ssh*"}]
+            client.query_args,
+            [
+                {"categories": "**", "stores": "**ggl**", "types": "ssh*"},
+                {"categories": "**", "stores": "**ggl**", "types": "vnc*"},
+                {"categories": "**", "stores": "**ggl**", "types": "*sftp*"},
+            ],
         )
 
     def test_list_filter_passes_glob_syntax_through(self) -> None:
@@ -486,6 +554,159 @@ class BehaviorTests(unittest.TestCase):
         self.assertEqual(result, 0)
         row = output.getvalue().strip().split("\t")
         self.assertEqual(row, ["default/test", "example.test", "22", "ssh", "store-id"])
+
+    def test_json_list_includes_vnc_and_sftp_without_credentials(self) -> None:
+        client = MixedClient([direct_info(), vnc_info(), sftp_info()])
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            result = main(
+                ["--list", "--shell", "json"],
+                AppDependencies(client_factory=lambda _: client),
+            )
+        self.assertEqual(result, 0)
+        text = output.getvalue()
+        self.assertNotIn(VNC_SECRET, text)
+        connections = {entry["name"]: entry for entry in json.loads(text)["connections"]}
+        self.assertEqual(connections["default/kiosk vnc"]["type"], "vncDirect")
+        self.assertEqual(connections["default/kiosk vnc"]["port"], 5900)
+        self.assertEqual(connections["default/kiosk vnc"]["host"], "100.100.1.2")
+        self.assertEqual(connections["default/files"]["type"], "sftp")
+        self.assertEqual(connections["default/files"]["port"], 2222)
+        self.assertEqual(connections["default/test"]["type"], "ssh")
+
+    def test_plain_list_includes_vnc_row(self) -> None:
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            result = main(
+                ["--list", "--plain"],
+                AppDependencies(client_factory=lambda _: MixedClient([vnc_info()])),
+            )
+        self.assertEqual(result, 0)
+        row = output.getvalue().strip().split("\t")
+        self.assertEqual(row, ["default/kiosk vnc", "100.100.1.2", "5900", "vncDirect", VNC_ID])
+        self.assertNotIn(VNC_SECRET, output.getvalue())
+
+    def test_vnc_without_stored_port_reports_vnc_default(self) -> None:
+        info = vnc_info(port=None)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            result = main(
+                ["--list", "--shell", "json"],
+                AppDependencies(client_factory=lambda _: MixedClient([info])),
+            )
+        self.assertEqual(result, 0)
+        self.assertEqual(json.loads(output.getvalue())["connections"][0]["port"], 5900)
+
+    def test_selecting_vnc_by_name_gives_targeted_error_without_secret(self) -> None:
+        client = MixedClient([vnc_info()])
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            result = main(["kiosk vnc"], AppDependencies(client_factory=lambda _: client))
+        self.assertEqual(result, 2)
+        self.assertIn("VNC connection", stderr.getvalue())
+        self.assertIn("no shell", stderr.getvalue())
+        self.assertNotIn(VNC_SECRET, stderr.getvalue())
+
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            result = main(
+                ["kiosk vnc", "--shell", "json"],
+                AppDependencies(client_factory=lambda _: client),
+            )
+        self.assertEqual(result, 2)
+        payload = json.loads(output.getvalue())
+        self.assertEqual(payload["error"]["code"], "selection_failed")
+        self.assertNotIn(VNC_SECRET, output.getvalue())
+
+    def test_selecting_vnc_by_uuid_gives_targeted_error(self) -> None:
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            result = main(
+                [VNC_ID],
+                AppDependencies(client_factory=lambda _: MixedClient([vnc_info()])),
+            )
+        self.assertEqual(result, 2)
+        self.assertIn("VNC connection", stderr.getvalue())
+        self.assertNotIn(VNC_SECRET, stderr.getvalue())
+
+    def test_sftp_argv_uses_capital_p_and_folds_username(self) -> None:
+        command = build_ssh_argv(SingleClient(), direct_info(port=2222, forwardX11=True), sftp=True)
+        self.assertEqual(command.argv, ["sftp", "-P", "2222", "alice@example.test"])
+        self.assertEqual(len(command.argv), len(command.arg_sources))
+        self.assertNotIn("-l", command.argv)
+        self.assertNotIn("-X", command.argv)
+
+    def test_sftp_argv_keeps_file_identity_and_omits_default_port(self) -> None:
+        info = copy.deepcopy(direct_info())
+        identity_store_of(info)["sshIdentity"] = {
+            "type": "file",
+            "file": "/home/alice/.ssh/id_test",
+        }
+        command = build_ssh_argv(SingleClient(), info, sftp=True)
+        self.assertEqual(
+            command.argv,
+            ["sftp", "-i", "/home/alice/.ssh/id_test", "alice@example.test"],
+        )
+
+    def test_sftp_without_username_uses_plain_host_destination(self) -> None:
+        info = copy.deepcopy(direct_info())
+        identity_store_of(info)["username"] = None
+        command = build_ssh_argv(SingleClient(), info, sftp=True)
+        self.assertEqual(command.argv, ["sftp", "example.test"])
+
+    def test_sftp_gateway_hop_remains_an_ssh_proxy_command(self) -> None:
+        gateway: WireRecord = {
+            "store": "gateway-id",
+            "type": "ssh",
+            "name": ["default", "gateway"],
+            "rawData": {"type": "ssh", "host": "gateway.example", "port": 22},
+        }
+        client = MixedClient([direct_info(gateway="gateway-id"), gateway])
+        command = build_ssh_argv(client, client.infos["store-id"], sftp=True)
+        self.assertEqual(command.argv[0], "sftp")
+        proxy = proxy_option_value(command.argv)
+        self.assertTrue(proxy.startswith("ssh "), proxy)
+        self.assertIn("-W", proxy)
+        self.assertIn("[%h]:%p", proxy)
+
+    def test_ssh_config_host_sftp_argv_is_just_the_alias(self) -> None:
+        info: WireRecord = {
+            "store": "cfg-id",
+            "type": "sshConfigHost",
+            "name": ["default", "cfg"],
+            "rawData": {"type": "sshConfigHost", "alias": "cfghost"},
+        }
+        command = build_ssh_argv(SingleClient(), info, sftp=True)
+        self.assertEqual(command.argv, ["sftp", "cfghost"])
+
+    def test_sftp_json_never_contains_the_stored_password(self) -> None:
+        info = copy.deepcopy(direct_info())
+        identity_store = identity_store_of(info)
+        identity_store["password"] = {"secret": "SSH-SENTINEL-SECRET"}
+        identity_store["sshIdentity"] = {"type": "file", "file": "/home/alice/.ssh/id_test"}
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            result = main(
+                ["test", "--sftp", "--shell", "json"],
+                AppDependencies(client_factory=lambda _: SingleClient(info)),
+            )
+        self.assertEqual(result, 0)
+        self.assertNotIn("SSH-SENTINEL-SECRET", output.getvalue())
+        payload = json.loads(output.getvalue())
+        self.assertEqual(payload["argv"][0], "sftp")
+        self.assertEqual(payload["argv"][-1], "alice@example.test")
+
+    def test_sftp_flag_rejects_shell_only_combinations(self) -> None:
+        deps = AppDependencies(client_factory=lambda _: SingleClient())
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            self.assertEqual(
+                main(["test", "--sftp", "--connect", "--remote-command", "ls"], deps), 2
+            )
+            self.assertEqual(main(["--list", "--sftp"], deps), 2)
+            self.assertEqual(main(["--export", "yaml", "--sftp"], deps), 2)
+            self.assertEqual(main(["test", "--sftp", "--", "-o", "X=Y"], deps), 2)
+        self.assertIn("--sftp cannot be combined with --remote-command", stderr.getvalue())
 
     def test_windows_gateway_nests_a_cmdline_quoted_proxy_command(self) -> None:
         # Windows OpenSSH parses ProxyCommand with the C runtime rules, so a

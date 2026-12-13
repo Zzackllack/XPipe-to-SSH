@@ -11,6 +11,7 @@ from .agents import provider_for_path
 from .errors import ExportError
 from .models import SSHCommand
 from .rendering import address_kind, provenance
+from .selection import is_vnc_type
 from .ssh import parse_port, ssh_config_alias
 from .xpipe import (
     WireRecord,
@@ -240,8 +241,13 @@ def list_entries(infos: list[WireRecord]) -> list[dict[str, object]]:
             available_hosts = [host]
         # A port the CLI cannot use must not break discovery, so fall back to
         # the same parse the exporter uses and report nothing when it fails.
+        # A VNC entry without a stored port means the VNC default, not SSH's.
         try:
-            port = None if kind == "sshConfigHost" else parse_port(cfg.get("port"))
+            port = (
+                None
+                if kind == "sshConfigHost"
+                else parse_port(cfg.get("port"), default=5900 if is_vnc_type(kind) else 22)
+            )
         except ExportError:
             port = None
         entries.append(
@@ -281,7 +287,7 @@ def render_list(infos: list[WireRecord], *, plain: bool, no_color: bool, json_mo
     console = make_console(no_color=no_color)
     if console is None:
         return
-    table = Table(title="XPipe SSH connections", box=box.ROUNDED, expand=True, show_lines=False)
+    table = Table(title="XPipe connections", box=box.ROUNDED, expand=True, show_lines=False)
     for name, ratio in (("Name", 3), ("Target", 2), ("Port", 0), ("Type", 0), ("XPipe ID", 2)):
         table.add_column(
             name,
@@ -297,7 +303,11 @@ def render_list(infos: list[WireRecord], *, plain: bool, no_color: bool, json_mo
             if kind == "sshConfigHost"
             else selected_text(cfg.get("host")) or "—"
         )
-        port = "—" if kind == "sshConfigHost" else selected_text(cfg.get("port")) or "22"
+        port = (
+            "—"
+            if kind == "sshConfigHost"
+            else selected_text(cfg.get("port")) or ("5900" if is_vnc_type(kind) else "22")
+        )
         table.add_row(
             *(literal(value) for value in (display_path(info), target, port, kind, store_id(info)))
         )

@@ -53,7 +53,12 @@ from .presentation import (
     render_provenance,
 )
 from .rendering import SHELL_CHOICES, Shell, render
-from .selection import choose_connection, exportable_connections, store_filter
+from .selection import (
+    choose_connection,
+    discoverable_connections,
+    exportable_connections,
+    store_filter,
+)
 from .ssh import build_ssh_argv, dedupe
 from .xpipe import (
     TIMEOUT_ENV,
@@ -95,6 +100,7 @@ class CliOptions:
     host: str | None
     pick_host: bool
     pick_hosts: bool
+    sftp: bool
     connect: bool
     remote_command: str | None
     ssh_args: list[str]
@@ -211,7 +217,10 @@ def parse_timeout(value: str, origin: str, parser: argparse.ArgumentParser) -> f
 
 def build_parser() -> CliArgumentParser:
     parser = CliArgumentParser(
-        description="Export an XPipe SSH connection as one OpenSSH command, or all of them as a config file"
+        description=(
+            "Export an XPipe SSH connection as one OpenSSH command (or an SFTP "
+            "command with --sftp), or all of them as a config file"
+        )
     )
     parser.add_argument("connection", nargs="?", help="connection name/path or XPipe UUID")
     parser.add_argument(
@@ -219,7 +228,11 @@ def build_parser() -> CliArgumentParser:
         nargs="*",
         help="extra ssh arguments after --, inserted before the destination",
     )
-    parser.add_argument("--list", action="store_true", help="list SSH connections")
+    parser.add_argument(
+        "--list",
+        action="store_true",
+        help="list connections (SSH, SSH config, plus VNC and SFTP entries for discovery)",
+    )
     parser.add_argument(
         "--filter",
         metavar="PATTERN",
@@ -263,6 +276,11 @@ def build_parser() -> CliArgumentParser:
         "--pick-hosts",
         action="store_true",
         help="with --export, ask which available target to use for each connection",
+    )
+    parser.add_argument(
+        "--sftp",
+        action="store_true",
+        help="generate an sftp command instead of ssh (SSH and SSH config hosts)",
     )
     parser.add_argument("--connect", action="store_true", help="run SSH directly")
     parser.add_argument(
@@ -339,6 +357,7 @@ def parse_options(argv: Sequence[str] | None = None) -> tuple[CliArgumentParser,
     if args.list and any(
         (
             args.connect,
+            args.sftp,
             args.remote_command is not None,
             args.copy,
             args.host,
@@ -352,6 +371,7 @@ def parse_options(argv: Sequence[str] | None = None) -> tuple[CliArgumentParser,
         (
             args.connection,
             args.connect,
+            args.sftp,
             args.remote_command is not None,
             args.copy,
             args.host,
@@ -372,6 +392,8 @@ def parse_options(argv: Sequence[str] | None = None) -> tuple[CliArgumentParser,
         parser.error("--connect cannot be combined with --shell json")
     if args.connect and args.plain:
         parser.error("--connect cannot be combined with --plain")
+    if args.sftp and args.remote_command is not None:
+        parser.error("--sftp cannot be combined with --remote-command")
     if args.remote_command is not None:
         if not args.connect:
             parser.error("--remote-command requires --connect")
@@ -382,6 +404,8 @@ def parse_options(argv: Sequence[str] | None = None) -> tuple[CliArgumentParser,
     if args.ssh_args:
         if args.list or args.export:
             parser.error("-- cannot be combined with --list or --export")
+        if args.sftp:
+            parser.error("--sftp cannot be combined with arguments after --")
         if args.remote_command is not None:
             parser.error("-- cannot be combined with --remote-command")
         if tokens[:1] == ["--"]:
@@ -408,6 +432,7 @@ def parse_options(argv: Sequence[str] | None = None) -> tuple[CliArgumentParser,
         host=args.host,
         pick_host=args.pick_host,
         pick_hosts=args.pick_hosts,
+        sftp=args.sftp,
         connect=args.connect,
         remote_command=args.remote_command,
         ssh_args=list(args.ssh_args),
@@ -508,7 +533,9 @@ def prepare_command(client: object, options: CliOptions, deps: AppDependencies) 
         host_override = choose_host_interactively(
             selected_host, available_hosts, no_color=options.no_color
         )
-    command = build_ssh_argv(client, info, host_override=host_override, extra_argv=options.ssh_args)
+    command = build_ssh_argv(
+        client, info, host_override=host_override, extra_argv=options.ssh_args, sftp=options.sftp
+    )
     attach_agent(command, options.agent_socket, deps.agent_resolver)
     command.warnings = dedupe(command.warnings)
     return command
@@ -574,7 +601,9 @@ def run_export(
 def run(options: CliOptions, deps: AppDependencies) -> int:
     client = connected_client(options, deps)
     if options.list_mode:
-        infos = exportable_connections(client, name_pattern=store_filter(options.list_filter or ""))
+        infos = discoverable_connections(
+            client, name_pattern=store_filter(options.list_filter or "")
+        )
         render_list(
             infos, plain=options.plain, no_color=options.no_color, json_mode=options.shell == "json"
         )

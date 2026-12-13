@@ -11,7 +11,7 @@ from collections.abc import Iterable, Sequence
 from .agents import provider_hint
 from .errors import ExportError
 from .models import GatewayPlan, IdentityResult, SSHCommand
-from .selection import decode_identity_data, resolve_identity
+from .selection import decode_identity_data, resolve_identity, unsupported_type_message
 from .xpipe import (
     WireRecord,
     connection_config,
@@ -129,7 +129,9 @@ def parse_bool(value: object, *, field: str) -> bool:
     raise ExportError(f"Invalid {field}; expected true or false")
 
 
-def identity_options(client: object, cfg: dict[str, object]) -> IdentityResult:
+def identity_options(
+    client: object, cfg: dict[str, object], *, sftp: bool = False
+) -> IdentityResult:
     result = IdentityResult()
     store = resolve_identity(client, cfg.get("identity"), result.warnings)
     if not store:
@@ -141,8 +143,11 @@ def identity_options(client: object, cfg: dict[str, object]) -> IdentityResult:
         if CONTROL_RE.search(username) or any(char.isspace() for char in username):
             raise ExportError("SSH username contains whitespace or control characters")
         result.username = username
-        result.argv += ["-l", username]
-        result.arg_sources += ["XPipe identity username", "XPipe identity username"]
+        # sftp has no -l login flag; the planner folds the user into the
+        # destination as user@host instead.
+        if not sftp:
+            result.argv += ["-l", username]
+            result.arg_sources += ["XPipe identity username", "XPipe identity username"]
 
     key_data = decode_identity_data(client, store.get("sshIdentity"), result.warnings)
     offers_key_material = False
@@ -257,6 +262,7 @@ def build_ssh_argv(
     info: WireRecord,
     *,
     proxy_mode: bool = False,
+    sftp: bool = False,
     visited: set[str] | None = None,
     host_override: str | None = None,
     host_source: str = XPIPE_HOST,
@@ -279,24 +285,28 @@ def build_ssh_argv(
     kind = connection_type(info)
     name = display_path(info)
     if kind == "sshConfigHost":
-        return ssh_config_command(info, cfg, name=name, ref=ref, proxy_mode=proxy_mode)
+        return ssh_config_command(info, cfg, name=name, ref=ref, proxy_mode=proxy_mode, sftp=sftp)
     if kind != "ssh":
-        raise ExportError(f"{name!r} is type {kind!r}, not an exportable SSH connection")
+        raise ExportError(unsupported_type_message(info))
 
     warnings: list[str] = []
     host, available_hosts = resolve_hosts(cfg, host_override, warnings)
     port = parse_port(cfg.get("port"))
-    identity = identity_options(client, cfg)
+    identity = identity_options(client, cfg, sftp=sftp)
     warnings.extend(identity.warnings)
 
-    argv = ["ssh"]
-    sources = [SSH_EXECUTABLE]
+    # Gateway hops stay ssh even for an sftp final client: plan_gateway
+    # recurses without sftp, so the ProxyCommand it builds is an ssh -W hop
+    # that sftp then drives through its -o option.
+    argv = ["sftp" if sftp else "ssh"]
+    sources = ["the sftp executable" if sftp else SSH_EXECUTABLE]
     if port != 22:
-        argv += ["-p", str(port)]
+        # OpenSSH spells the port flag -P for sftp/scp and -p for ssh.
+        argv += ["-P" if sftp else "-p", str(port)]
         sources += ["XPipe port", "XPipe port"]
     argv += identity.argv
     sources += identity.arg_sources
-    if parse_bool(cfg.get("forwardX11"), field="forwardX11"):
+    if not sftp and parse_bool(cfg.get("forwardX11"), field="forwardX11"):
         argv.append("-X")
         sources.append("XPipe forwardX11")
     extra, extra_warnings = parse_additional_options(cfg.get("additionalOptions"))
@@ -329,8 +339,12 @@ def build_ssh_argv(
             "Extra ssh arguments were inserted before the destination and were not "
             "validated: review them, since ssh executes what they enable."
         )
-    argv.append(host)
-    sources.append(host_source)
+    if sftp and identity.username:
+        argv.append(f"{identity.username}@{host}")
+        sources.append("XPipe selected host and identity username")
+    else:
+        argv.append(host)
+        sources.append(host_source)
     return SSHCommand(
         argv=argv,
         arg_sources=sources,
@@ -443,11 +457,12 @@ def ssh_config_command(
     name: str,
     ref: str,
     proxy_mode: bool,
+    sftp: bool = False,
 ) -> SSHCommand:
     """Build the command for a connection that defers everything to ~/.ssh/config."""
     alias = ssh_config_alias(info, cfg)
-    argv = ["ssh"]
-    sources = [SSH_EXECUTABLE]
+    argv = ["sftp" if sftp else "ssh"]
+    sources = ["the sftp executable" if sftp else SSH_EXECUTABLE]
     if proxy_mode:
         argv += ["-W", GATEWAY_FORWARD_TARGET]
         sources += [GATEWAY_FORWARDING, GATEWAY_FORWARDING]

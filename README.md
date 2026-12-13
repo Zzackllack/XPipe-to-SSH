@@ -7,6 +7,11 @@ the values it exports, shows alternative target addresses, and can print,
 copy, or execute the resulting command. It never exports XPipe-managed
 passwords.
 
+`--list` also shows VNC and standalone SFTP entries for discovery — name,
+host, port, and type only; credential fields are never read for them — and
+`--sftp` turns an SSH connection into an SFTP command with the same
+password-free identity handling as SSH.
+
 Discovery uses XPipe's store name and type filters before fetching details.
 Lookup still ranks exact paths, unique leaf names, and partial matches locally;
 XPipe UUIDs remain the most reliable selector for automation.
@@ -72,6 +77,11 @@ xpipe-to-ssh --list --filter '**oracle*'     # glob, passed to the daemon as wri
 `--filter` is applied by the daemon before any store details are fetched, so a
 narrow filter is much cheaper than listing or exporting everything.
 
+Listings include VNC (`vnc*`) and standalone SFTP (`*sftp*`) entries alongside
+SSH connections. They are discovery-only: selecting one fails with a clear
+message (VNC is graphical access with no shell) instead of generating a
+command, and bulk export still covers SSH connections only.
+
 Generate a command using a full connection path, unique leaf name, or XPipe
 store UUID:
 
@@ -133,6 +143,19 @@ xpipe-to-ssh oracle-oc1 --connect --remote-command 'uname -a'
 OpenSSH passes this string to the remote shell. Shell operators and expansions
 in it run remotely; the CLI does not promise separate, safely quoted remote
 arguments. Use a fixed or deliberately constructed command string.
+
+With `--sftp`, the generated command uses the `sftp` client instead of `ssh`:
+a capital `-P` for a non-default port, the identity username folded into the
+destination as `user@host` (sftp has no `-l`), no `-X`, and the same identity,
+gateway, and password-manager-agent handling — a gateway hop remains an SSH
+`ProxyCommand`. No password ever enters the command, exactly as with SSH.
+`--sftp` cannot be combined with `--remote-command` or arguments after `--`;
+for scripted transfers, add `-b -` by hand so sftp reads its commands
+(`get`/`put`/`ls`) from stdin.
+
+```bash
+xpipe-to-ssh oracle-oc1 --sftp --plain
+```
 
 ## Bulk export
 
@@ -238,6 +261,11 @@ Use `--strict` to reject such a command in automation.
 
 ## Output and safety contract
 
+- VNC and standalone SFTP entries are discovery-only: `--list` shows their
+  name, host, port, type, and XPipe ID and never reads identity or password
+  fields. Selecting one fails with exit code `2` (`selection_failed`) and a
+  message naming the type, instead of generating a command. `--sftp` commands
+  carry exactly the same credential guarantees as SSH commands.
 - Normal command output is written to stdout; warnings and text-mode errors go
   to stderr. The `--pick-host` menu is terminal chrome and also goes to stderr,
   so `--shell json` output stays parseable while selecting an address. On an
