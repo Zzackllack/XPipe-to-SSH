@@ -5,11 +5,12 @@ from __future__ import annotations
 import re
 from typing import cast
 
-from .errors import AmbiguousConnectionError, ConnectionNotFoundError
+from .errors import AmbiguousConnectionError, ConnectionNotFoundError, SelectionError
 from .xpipe import (
     WireRecord,
     XPipeAdapter,
     connection_config,
+    connection_type,
     decode_json,
     display_path,
     info_one,
@@ -29,6 +30,50 @@ def exportable(info: WireRecord) -> bool:
         "ssh",
         "sshConfigHost",
     }
+
+
+def is_vnc_type(kind: str) -> bool:
+    return kind.casefold().startswith("vnc")
+
+
+def is_sftp_type(kind: str) -> bool:
+    return "sftp" in kind.casefold()
+
+
+def discoverable(info: WireRecord) -> bool:
+    """Connections shown by --list: exportable SSH plus VNC/SFTP entries.
+
+    Discovery is deliberately credential-blind: listing reads only name, type,
+    host, and port, so a VNC identity password (or any other secret) in the
+    store config is never touched, let alone printed.
+    """
+    if exportable(info):
+        return True
+    kind = connection_type(info)
+    return is_vnc_type(kind) or is_sftp_type(kind)
+
+
+def unsupported_type_message(info: WireRecord) -> str:
+    """Explain why a discovered connection cannot become an SSH/SFTP command."""
+    name = display_path(info) or store_id(info) or "connection"
+    kind = connection_type(info) or "unknown"
+    if is_vnc_type(kind):
+        return (
+            f"{name!r} is a VNC connection ({kind}): graphical access with no shell, "
+            "so no SSH or SFTP command can be generated for it. It appears in --list "
+            "for discovery only; no credentials are read or exported."
+        )
+    if is_sftp_type(kind):
+        # TODO(xpipe-25): the standalone SFTP store schema is unverified (no
+        # specimen in a live vault yet), so such entries stay discovery-only
+        # until their shape is known; --sftp on the parent SSH connection is
+        # the supported path in the meantime.
+        return (
+            f"{name!r} is an SFTP entry ({kind}): generate SFTP commands from SSH "
+            "connections with --sftp. Standalone SFTP entries are listed for "
+            "discovery only; no credentials are read or exported."
+        )
+    return f"{name!r} is type {kind!r}, not an exportable SSH connection"
 
 
 GLOB_CHARACTERS = "*?[]\\"
@@ -54,17 +99,42 @@ def exportable_connections(client: object, *, name_pattern: str = "**") -> list[
     ]
 
 
+#: Daemon-side type globs covering everything --list is allowed to show. The
+#: daemon has no alternation syntax, so discovery is one filtered query per
+#: family, merged and de-duplicated locally.
+DISCOVERY_TYPE_PATTERNS = ("ssh*", "vnc*", "*sftp*")
+
+
+def discoverable_connections(client: object, *, name_pattern: str = "**") -> list[WireRecord]:
+    seen: set[str] = set()
+    merged: list[WireRecord] = []
+    for pattern in DISCOVERY_TYPE_PATTERNS:
+        for info in query_all(client, types=pattern, stores=name_pattern):
+            if not discoverable(info):
+                continue
+            ref = store_id(info)
+            if ref:
+                if ref in seen:
+                    continue
+                seen.add(ref)
+            merged.append(info)
+    return merged
+
+
 def choose_connection(client: object, selector: str) -> WireRecord:
     if UUID_RE.fullmatch(selector):
-        return info_one(client, selector)
+        info = info_one(client, selector)
+        if not exportable(info):
+            raise SelectionError(unsupported_type_message(info))
+        return info
 
     needle = selector.casefold().strip("/")
     name_pattern = store_filter(selector)
-    infos = exportable_connections(client, name_pattern=name_pattern)
+    infos = discoverable_connections(client, name_pattern=name_pattern)
     ranked = rank_connections(infos, needle)
     if not ranked and name_pattern != "**":
         # Keep local substring matching authoritative if an older API differs on globs.
-        ranked = rank_connections(exportable_connections(client), needle)
+        ranked = rank_connections(discoverable_connections(client), needle)
 
     if not ranked:
         raise ConnectionNotFoundError(
@@ -72,8 +142,12 @@ def choose_connection(client: object, selector: str) -> WireRecord:
         )
     best_rank = min(rank for rank, _ in ranked)
     matches = [info for rank, info in ranked if rank == best_rank]
-    if best_rank == 1 and len(matches) == 1:
-        return matches[0]
+    exportable_matches = [info for info in matches if exportable(info)]
+    if len(matches) > 1 and len(exportable_matches) == 1:
+        # Discovery-only entries (VNC/SFTP) must not turn a previously unique
+        # SSH match ambiguous: at equal rank the exportable entry wins, which
+        # is also what selection returned before discovery covered them.
+        return exportable_matches[0]
     if len(matches) > 1:
         shown = "\n  ".join(
             f"{display_path(info)}  [{store_id(info) or 'missing ID'}]" for info in matches[:20]
@@ -84,7 +158,12 @@ def choose_connection(client: object, selector: str) -> WireRecord:
             f"({len(matches)} matches):\n  {shown}{suffix}",
             [{"name": display_path(info), "id": store_id(info)} for info in matches],
         )
-    return matches[0]
+    chosen = matches[0]
+    if not exportable(chosen):
+        # Matched a VNC/SFTP entry: say so plainly instead of the misleading
+        # "not found" an SSH-only search would produce.
+        raise SelectionError(unsupported_type_message(chosen))
+    return chosen
 
 
 def rank_connections(infos: list[WireRecord], needle: str) -> list[tuple[int, WireRecord]]:

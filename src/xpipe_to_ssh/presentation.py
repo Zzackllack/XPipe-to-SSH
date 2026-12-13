@@ -11,6 +11,7 @@ from .agents import provider_for_path
 from .errors import ExportError
 from .models import SSHCommand
 from .rendering import address_kind, provenance
+from .selection import is_vnc_type
 from .ssh import parse_port, ssh_config_alias
 from .xpipe import (
     WireRecord,
@@ -18,7 +19,6 @@ from .xpipe import (
     connection_type,
     display_path,
     selectable_texts,
-    selected_text,
     store_id,
 )
 
@@ -240,8 +240,13 @@ def list_entries(infos: list[WireRecord]) -> list[dict[str, object]]:
             available_hosts = [host]
         # A port the CLI cannot use must not break discovery, so fall back to
         # the same parse the exporter uses and report nothing when it fails.
+        # A VNC entry without a stored port means the VNC default, not SSH's.
         try:
-            port = None if kind == "sshConfigHost" else parse_port(cfg.get("port"))
+            port = (
+                None
+                if kind == "sshConfigHost"
+                else parse_port(cfg.get("port"), default=5900 if is_vnc_type(kind) else 22)
+            )
         except ExportError:
             port = None
         entries.append(
@@ -281,7 +286,7 @@ def render_list(infos: list[WireRecord], *, plain: bool, no_color: bool, json_mo
     console = make_console(no_color=no_color)
     if console is None:
         return
-    table = Table(title="XPipe SSH connections", box=box.ROUNDED, expand=True, show_lines=False)
+    table = Table(title="XPipe connections", box=box.ROUNDED, expand=True, show_lines=False)
     for name, ratio in (("Name", 3), ("Target", 2), ("Port", 0), ("Type", 0), ("XPipe ID", 2)):
         table.add_column(
             name,
@@ -289,17 +294,20 @@ def render_list(infos: list[WireRecord], *, plain: bool, no_color: bool, json_mo
             width=None if ratio else (6 if name == "Port" else 14),
             overflow="fold",
         )
-    for info in ordered:
-        cfg = connection_config(info)
-        kind = connection_type(info)
-        target = (
-            ssh_config_alias(info, cfg)
-            if kind == "sshConfigHost"
-            else selected_text(cfg.get("host")) or "—"
-        )
-        port = "—" if kind == "sshConfigHost" else selected_text(cfg.get("port")) or "22"
+    # Reuse list_entries so the table cannot disagree with plain/JSON output:
+    # a malformed stored port renders as "—" everywhere, never as raw text.
+    for entry in list_entries(ordered):
         table.add_row(
-            *(literal(value) for value in (display_path(info), target, port, kind, store_id(info)))
+            *(
+                literal(value)
+                for value in (
+                    str(entry["name"]),
+                    str(entry["host"] or "—"),
+                    "—" if entry["port"] is None else str(entry["port"]),
+                    str(entry["type"] or "—"),
+                    str(entry["id"]),
+                )
+            )
         )
     console.print(table)
 

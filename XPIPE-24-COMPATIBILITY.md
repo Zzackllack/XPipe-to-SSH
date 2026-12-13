@@ -31,6 +31,16 @@ Bulk export (`--export ssh-config|yaml|ansible|json`) reuses that validated
 command planner for every store, so an exported file cannot disagree with the
 command the CLI would run for the same connection.
 
+Discovery (`--list` and name selection) additionally covers `vnc*` and
+`*sftp*` store types, so graphical and SFTP-only entries are visible instead
+of silently absent. They are credential-blind — listing reads only name,
+type, host, and port, never identity or password fields — and not exportable;
+selecting one reports why. `--sftp` reuses the validated SSH planner with the
+sftp client's flag spelling (`-P`, `user@host`, no `-X`); gateway hops remain
+SSH `ProxyCommand`s. TODO: the standalone SFTP store schema is unverified
+against a live vault (no specimen in the vault used for validation), so such
+entries stay discovery-only until their shape is known.
+
 ## Compatibility matrix
 
 | Component | Supported policy | Verification |
