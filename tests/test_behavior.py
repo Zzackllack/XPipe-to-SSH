@@ -43,6 +43,13 @@ from xpipe_to_ssh.xpipe import (
 )
 
 
+class TtyStringIO(io.StringIO):
+    """Stdout double that claims to be a terminal, for the Rich table path."""
+
+    def isatty(self) -> bool:
+        return True
+
+
 @contextlib.contextmanager
 def fake_tty_stdin(text: str) -> Iterator[None]:
     """Pretend stdin is an interactive terminal that yields ``text`` once."""
@@ -629,6 +636,29 @@ class BehaviorTests(unittest.TestCase):
         self.assertEqual(result, 2)
         self.assertIn("VNC connection", stderr.getvalue())
         self.assertNotIn(VNC_SECRET, stderr.getvalue())
+
+    def test_rich_table_uses_parsed_ports_like_plain_and_json(self) -> None:
+        if not presentation.RICH_AVAILABLE:
+            self.skipTest("rich is not installed")
+        bogus = TtyStringIO()
+        with contextlib.redirect_stdout(bogus):
+            result = main(
+                ["--list"],
+                AppDependencies(client_factory=lambda _: MixedClient([vnc_info(port="bogus")])),
+            )
+        self.assertEqual(result, 0)
+        # The table must not echo the raw malformed port the way selected_text did.
+        self.assertNotIn("bogus", bogus.getvalue())
+
+        valid = TtyStringIO()
+        with contextlib.redirect_stdout(valid):
+            result = main(
+                ["--list"],
+                AppDependencies(client_factory=lambda _: MixedClient([vnc_info()])),
+            )
+        self.assertEqual(result, 0)
+        self.assertIn("5900", valid.getvalue())
+        self.assertIn("vncDirect", valid.getvalue())
 
     def test_discovery_only_tie_does_not_steal_a_unique_ssh_match(self) -> None:
         # Both entries share the leaf name "test" (rank 1); before discovery

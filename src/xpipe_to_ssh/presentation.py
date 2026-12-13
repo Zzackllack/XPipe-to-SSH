@@ -19,7 +19,6 @@ from .xpipe import (
     connection_type,
     display_path,
     selectable_texts,
-    selected_text,
     store_id,
 )
 
@@ -295,21 +294,20 @@ def render_list(infos: list[WireRecord], *, plain: bool, no_color: bool, json_mo
             width=None if ratio else (6 if name == "Port" else 14),
             overflow="fold",
         )
-    for info in ordered:
-        cfg = connection_config(info)
-        kind = connection_type(info)
-        target = (
-            ssh_config_alias(info, cfg)
-            if kind == "sshConfigHost"
-            else selected_text(cfg.get("host")) or "—"
-        )
-        port = (
-            "—"
-            if kind == "sshConfigHost"
-            else selected_text(cfg.get("port")) or ("5900" if is_vnc_type(kind) else "22")
-        )
+    # Reuse list_entries so the table cannot disagree with plain/JSON output:
+    # a malformed stored port renders as "—" everywhere, never as raw text.
+    for entry in list_entries(ordered):
         table.add_row(
-            *(literal(value) for value in (display_path(info), target, port, kind, store_id(info)))
+            *(
+                literal(value)
+                for value in (
+                    str(entry["name"]),
+                    str(entry["host"] or "—"),
+                    "—" if entry["port"] is None else str(entry["port"]),
+                    str(entry["type"] or "—"),
+                    str(entry["id"]),
+                )
+            )
         )
     console.print(table)
 
