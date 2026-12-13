@@ -654,6 +654,27 @@ class BehaviorTests(unittest.TestCase):
         command = build_ssh_argv(SingleClient(), info, sftp=True)
         self.assertEqual(command.argv, ["sftp", "example.test"])
 
+    def test_sftp_rejects_username_that_would_inject_an_option(self) -> None:
+        # A crafted vault username must not become "-oProxyCommand=..." at
+        # the start of the sftp destination argument.
+        info = copy.deepcopy(direct_info())
+        identity_store_of(info)["username"] = "-oProxyCommand=touch${IFS}/tmp/pwn"
+        with self.assertRaises(ExportError):
+            build_ssh_argv(SingleClient(), info, sftp=True)
+        # The ssh path consumes the username as the literal value of -l.
+        command = build_ssh_argv(SingleClient(), info)
+        self.assertEqual(option_value(command.argv, "-l"), "-oProxyCommand=touch${IFS}/tmp/pwn")
+
+    def test_sftp_rejects_username_containing_at_sign(self) -> None:
+        info = copy.deepcopy(direct_info())
+        identity_store_of(info)["username"] = "alice@example"
+        with self.assertRaises(ExportError):
+            build_ssh_argv(SingleClient(), info, sftp=True)
+        # SSSD-style user@domain usernames stay valid for ssh -l.
+        command = build_ssh_argv(SingleClient(), info)
+        self.assertEqual(command.argv[-1], "example.test")
+        self.assertIn("alice@example", command.argv)
+
     def test_sftp_gateway_hop_remains_an_ssh_proxy_command(self) -> None:
         gateway: WireRecord = {
             "store": "gateway-id",

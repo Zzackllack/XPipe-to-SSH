@@ -144,7 +144,17 @@ def identity_options(
             raise ExportError("SSH username contains whitespace or control characters")
         result.username = username
         # sftp has no -l login flag; the planner folds the user into the
-        # destination as user@host instead.
+        # destination as user@host instead. There the username starts the
+        # positional argument, so a leading '-' would be parsed as an sftp
+        # option (e.g. -oProxyCommand=...) and an embedded '@' would distort
+        # the user/host split. The ssh path is immune: -l consumes the next
+        # argv entry literally, and '@' usernames (SSSD-style) are legitimate
+        # there, so this rejection is sftp-only.
+        if sftp and (username.startswith("-") or "@" in username):
+            raise ExportError(
+                "SSH username is not safe to fold into an sftp destination: "
+                "it must not start with '-' or contain '@'"
+            )
         if not sftp:
             result.argv += ["-l", username]
             result.arg_sources += ["XPipe identity username", "XPipe identity username"]
