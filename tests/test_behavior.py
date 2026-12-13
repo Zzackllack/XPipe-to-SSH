@@ -17,6 +17,7 @@ from xpipe_to_ssh.agents import probe_agent, resolve_agent_socket
 from xpipe_to_ssh.cli import AppDependencies, default_client, main
 from xpipe_to_ssh.errors import (
     AgentError,
+    AmbiguousConnectionError,
     ExportError,
     XPipeConnectionError,
     XPipeError,
@@ -628,6 +629,23 @@ class BehaviorTests(unittest.TestCase):
         self.assertEqual(result, 2)
         self.assertIn("VNC connection", stderr.getvalue())
         self.assertNotIn(VNC_SECRET, stderr.getvalue())
+
+    def test_discovery_only_tie_does_not_steal_a_unique_ssh_match(self) -> None:
+        # Both entries share the leaf name "test" (rank 1); before discovery
+        # covered VNC, "test" unambiguously selected the SSH connection.
+        vnc = vnc_info()
+        vnc["name"] = ["kiosk", "test"]
+        client = MixedClient([direct_info(), vnc])
+        self.assertEqual(choose_connection(client, "test")["store"], "store-id")
+
+    def test_tie_between_discovery_only_entries_stays_ambiguous(self) -> None:
+        vnc = vnc_info()
+        vnc["name"] = ["kiosk", "test"]
+        sftp = sftp_info()
+        sftp["name"] = ["files", "test"]
+        client = MixedClient([vnc, sftp])
+        with self.assertRaises(AmbiguousConnectionError):
+            choose_connection(client, "test")
 
     def test_sftp_argv_uses_capital_p_and_folds_username(self) -> None:
         command = build_ssh_argv(SingleClient(), direct_info(port=2222, forwardX11=True), sftp=True)

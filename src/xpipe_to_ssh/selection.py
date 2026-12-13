@@ -142,6 +142,12 @@ def choose_connection(client: object, selector: str) -> WireRecord:
         )
     best_rank = min(rank for rank, _ in ranked)
     matches = [info for rank, info in ranked if rank == best_rank]
+    exportable_matches = [info for info in matches if exportable(info)]
+    if len(matches) > 1 and len(exportable_matches) == 1:
+        # Discovery-only entries (VNC/SFTP) must not turn a previously unique
+        # SSH match ambiguous: at equal rank the exportable entry wins, which
+        # is also what selection returned before discovery covered them.
+        return exportable_matches[0]
     if len(matches) > 1:
         shown = "\n  ".join(
             f"{display_path(info)}  [{store_id(info) or 'missing ID'}]" for info in matches[:20]
