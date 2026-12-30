@@ -21,7 +21,8 @@ XPipe UUIDs remain the most reliable selector for automation.
 - macOS, Linux, or Windows
 - Python 3.13 or newer
 - XPipe running, unlocked, with **Settings → HTTP API** enabled
-- `uv` for installation from source
+- `uv` (recommended) or `pipx` for package installation; `uv` also works for
+  installation from source
 
 The dependency `xpipe-api>=0.1.34` supports XPipe 24's store API. A local
 client uses XPipe's local authentication file automatically. Remote XPipe
@@ -50,14 +51,32 @@ would not help, so the CLI reports that instead of offering a restart.
 
 ## Installation
 
+Install from PyPI with `uv` or `pipx`:
+
+```bash
+uv tool install xpipe-to-ssh
+# or
+pipx install xpipe-to-ssh
+```
+
+Run it without installing (uv downloads Python 3.13 and the package into its
+cache on first use):
+
+```bash
+uvx --from xpipe-to-ssh xpipe-to-ssh --help
+```
+
+From source:
+
 ```bash
 git clone https://github.com/Zzackllack/XPipe-to-SSH.git
 cd XPipe-to-SSH
 uv sync
 uv run xpipe-to-ssh --help
+# put it on PATH:
+uv tool install .
 ```
 
-To put `xpipe-to-ssh` on your PATH, run `uv tool install .` from the checkout.
 The older `python main.py` entry point has been removed; scripts that used it
 should call the installed `xpipe-to-ssh` command or
 `python -m xpipe_to_ssh` instead.
@@ -75,11 +94,13 @@ npx skills add Zzackllack/XPipe-to-SSH --skill xpipe-to-ssh
 npx skills add Zzackllack/XPipe-to-SSH --skill xpipe-to-ssh -g   # user-wide
 ```
 
-Install the `xpipe-to-ssh` CLI itself as well; the skill assumes it is on
-`PATH`. For a manual install, copy or symlink `skills/xpipe-to-ssh/` into your
-agent's skills directory (for example `~/.claude/skills/xpipe-to-ssh` or
-`~/.agents/skills/xpipe-to-ssh`). Public skills appear on skills.sh when
-users install them through the CLI; there is no separate registry upload step.
+The skill includes a PEP 723 launcher (`scripts/xpipe_to_ssh.py`) that runs
+the pinned PyPI release with `uv`, so `uv` on the machine is enough — a global
+CLI install is optional. For a manual install, copy or symlink
+`skills/xpipe-to-ssh/` into your agent's skills directory (for example
+`~/.claude/skills/xpipe-to-ssh` or `~/.agents/skills/xpipe-to-ssh`). Public
+skills appear on skills.sh when users install them through the CLI; there is
+no separate registry upload step.
 
 ## Usage
 
@@ -346,6 +367,11 @@ Environment variables: `XPIPE_TO_SSH_SHELL`, `XPIPE_TO_SSH_AGENT_SOCKET`,
 The timeout only exists as a setting because the upstream client has no
 timeout parameter, so this CLI bounds every request with a worker thread.
 
+## License
+
+Licensed under the GNU Affero General Public License v3.0 only
+(`AGPL-3.0-only`). See [LICENSE](LICENSE).
+
 ## Development
 
 ```bash
@@ -358,4 +384,5 @@ uv build
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the read-only XPipe smoke-test
-policy and release notes.
+policy and release notes, and [PUBLISHING.md](PUBLISHING.md) for the PyPI
+trusted-publishing setup.

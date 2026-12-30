@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ast
 import re
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -11,8 +13,11 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 SKILL_DIR = ROOT / "skills" / "xpipe-to-ssh"
 SKILL_FILE = SKILL_DIR / "SKILL.md"
+SKILL_SCRIPT = SKILL_DIR / "scripts" / "xpipe_to_ssh.py"
 NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+PEP723_BLOCK = re.compile(r"^# /// script\n(.*?)^# ///$", re.MULTILINE | re.DOTALL)
+INIT_VERSION = re.compile(r'^__version__ = "([^"]+)"$', re.MULTILINE)
 
 
 def split_frontmatter(text: str) -> tuple[dict[str, object], str]:
@@ -73,13 +78,46 @@ class SkillTests(unittest.TestCase):
                 target.is_relative_to(SKILL_DIR.resolve()), f"reference escapes skill: {link}"
             )
         self.assertEqual(
-            [
+            {
                 path.relative_to(SKILL_DIR).as_posix()
                 for path in SKILL_DIR.rglob("*")
                 if path.is_file()
-            ],
-            ["SKILL.md", "references/cli-reference.md"],
+            },
+            {"SKILL.md", "references/cli-reference.md", "scripts/xpipe_to_ssh.py"},
         )
+
+    def test_launcher_pins_project_version(self) -> None:
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        version = project["version"]
+        self.assertIsInstance(version, str)
+        init_match = INIT_VERSION.search(
+            (ROOT / "src" / "xpipe_to_ssh" / "__init__.py").read_text(encoding="utf-8")
+        )
+        self.assertIsNotNone(init_match)
+        assert init_match is not None
+        self.assertEqual(init_match.group(1), version)
+        script = SKILL_SCRIPT.read_text(encoding="utf-8")
+        self.assertTrue(script.startswith("#!/usr/bin/env -S uv run"))
+        ast.parse(script)
+        block = PEP723_BLOCK.search(script)
+        self.assertIsNotNone(block)
+        assert block is not None
+        metadata = tomllib.loads(
+            "\n".join(line.removeprefix("# ") for line in block.group(1).splitlines())
+        )
+        self.assertEqual(metadata["requires-python"], project["requires-python"])
+        self.assertIn(f"xpipe-to-ssh=={version}", metadata["dependencies"])
+        self.assertEqual(
+            [dep for dep in metadata["dependencies"] if dep.startswith("xpipe-to-ssh")],
+            [f"xpipe-to-ssh=={version}"],
+        )
+
+    def test_license_matches_project_metadata(self) -> None:
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        self.assertEqual(project["license"], "AGPL-3.0-only")
+        license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
+        self.assertIn("GNU AFFERO GENERAL PUBLIC LICENSE", license_text)
+        self.assertIn("Version 3, 19 November 2007", license_text)
 
 
 if __name__ == "__main__":

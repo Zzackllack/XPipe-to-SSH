@@ -121,13 +121,31 @@ malformed config file is an error. Environment variables:
 builds; the automatic "open XPipe?" prompt is skipped for those and whenever
 stdin/stderr is not a TTY or JSON is requested.
 
+## Running without a global install
+
+The skill includes `scripts/xpipe_to_ssh.py`, a PEP 723 script pinned to the
+matching PyPI release. With `uv` installed:
+
+```bash
+uv run --no-project --script scripts/xpipe_to_ssh.py --list --shell json
+```
+
+uv provisions Python 3.13 and `xpipe-to-ssh` in an isolated cached
+environment. If `xpipe-to-ssh` is already installed (`uv tool install
+xpipe-to-ssh`, `pipx install xpipe-to-ssh`, or a checkout), invoking it
+directly avoids the first-run download.
+
 ## Troubleshooting
 
 - **XPipe unreachable**: XPipe must be running, unlocked, and HTTP API enabled
   under Settings. Non-interactive runs do not offer to launch it.
 - **Authentication rejected**: the HTTP API is disabled or XPipe is locked;
   reopening does not fix an auth failure.
-- **Missing dependency**: run `uv sync` in a checkout, or reinstall the CLI.
+- **Missing dependency**: run `uv sync` in a checkout, or install the CLI from
+  PyPI with `uv tool install xpipe-to-ssh`.
+- **Launcher cannot resolve the package**: the pinned version may not be on
+  PyPI yet (or the machine is offline); check network access or install from
+  the repository checkout. Do not edit the pinned version in the launcher.
 - **Unexpected failure diagnostics**: add `--debug` for a traceback; use
   `--shell json` for stable machine-readable errors.
 - **Clipboard/connect failure**: `--copy` and `--connect` rely on local

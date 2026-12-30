@@ -1,7 +1,8 @@
 ---
 name: xpipe-to-ssh
 description: Use XPipe-managed SSH and SFTP connections from the terminal or AI agent workflows. Lists XPipe hosts, resolves a connection by name, path, or UUID, and generates password-free OpenSSH, sftp, ssh-config, Ansible, YAML, or JSON output through the xpipe-to-ssh CLI. Use when the user mentions XPipe, wants to find or connect to a saved SSH host, run a command over an XPipe connection, or export XPipe connections.
-compatibility: Requires the xpipe-to-ssh CLI on PATH (or installed with uv) and a running, unlocked XPipe desktop app with its local HTTP API enabled.
+license: AGPL-3.0-only
+compatibility: Requires uv (or an installed xpipe-to-ssh CLI), network access to PyPI on first run, and a running, unlocked XPipe desktop app with its local HTTP API enabled.
 ---
 
 # XPipe to SSH
@@ -10,16 +11,31 @@ Convert connections saved in XPipe into standalone OpenSSH/SFTP commands, or
 export all saved connections as config. Passwords stored in XPipe are never
 placed in argv, JSON, environment variables, or logs.
 
-## Prerequisites
+## Running the tool
 
-- Check the CLI first: `command -v xpipe-to-ssh` (or use `uv run xpipe-to-ssh`
-  inside a checkout).
-- If it is missing, ask before installing. From a checkout: `uv tool install .`;
-  from git: `uv tool install git+https://github.com/Zzackllack/XPipe-to-SSH.git`.
-- XPipe must be running, unlocked, and have **Settings → HTTP API** enabled.
-  Non-interactive runs never prompt to launch XPipe. If the daemon is
-  unreachable, ask the user to start and unlock XPipe; do not probe its
-  internal files or authentication token.
+Paths in this skill are relative to the directory containing this `SKILL.md`;
+use absolute paths when your working directory is elsewhere.
+
+1. If `command -v xpipe-to-ssh` succeeds, use `xpipe-to-ssh` directly.
+2. Otherwise use the bundled launcher, which fetches the pinned release from
+   PyPI into uv's cache on first use:
+
+   ```bash
+   uv run --no-project --script scripts/xpipe_to_ssh.py --help
+   ```
+
+   Replace `xpipe-to-ssh` in every example below with
+   `uv run --no-project --script /absolute/path/to/scripts/xpipe_to_ssh.py`.
+   The launcher works on Windows too (no executable bit or shebang needed).
+3. If `uv` is unavailable, check for `uvx`, `pipx`, or `xpipe-to-ssh` in
+   another location. If the tool is not installed at all, ask the user before
+   installing it: `uv tool install xpipe-to-ssh` or
+   `pipx install xpipe-to-ssh` (Python 3.13+ is required; uv can fetch Python).
+
+XPipe must be running, unlocked, and have **Settings → HTTP API** enabled.
+Non-interactive runs never prompt to launch XPipe. If the daemon is
+unreachable, ask the user to start and unlock XPipe; do not probe its internal
+files or authentication token.
 
 ## Workflow
 
