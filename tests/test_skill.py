@@ -13,7 +13,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 SKILL_DIR = ROOT / "skills" / "xpipe-to-ssh"
 SKILL_FILE = SKILL_DIR / "SKILL.md"
-SKILL_SCRIPT = SKILL_DIR / "scripts" / "xpipe_to_ssh.py"
+SKILL_SCRIPT = SKILL_DIR / "scripts" / "launch.py"
 NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 PEP723_BLOCK = re.compile(r"^# /// script\n(.*?)^# ///$", re.MULTILINE | re.DOTALL)
@@ -83,7 +83,7 @@ class SkillTests(unittest.TestCase):
                 for path in SKILL_DIR.rglob("*")
                 if path.is_file()
             },
-            {"SKILL.md", "references/cli-reference.md", "scripts/xpipe_to_ssh.py"},
+            {"SKILL.md", "references/cli-reference.md", "scripts/launch.py"},
         )
 
     def test_launcher_pins_project_version(self) -> None:
@@ -96,6 +96,8 @@ class SkillTests(unittest.TestCase):
         self.assertIsNotNone(init_match)
         assert init_match is not None
         self.assertEqual(init_match.group(1), version)
+        # A script named xpipe_to_ssh.py shadows the installed package on sys.path.
+        self.assertNotEqual(SKILL_SCRIPT.stem, "xpipe_to_ssh")
         script = SKILL_SCRIPT.read_text(encoding="utf-8")
         self.assertTrue(script.startswith("#!/usr/bin/env -S uv run"))
         ast.parse(script)

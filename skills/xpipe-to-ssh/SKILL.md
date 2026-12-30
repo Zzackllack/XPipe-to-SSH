@@ -21,11 +21,11 @@ use absolute paths when your working directory is elsewhere.
    PyPI into uv's cache on first use:
 
    ```bash
-   uv run --no-project --script scripts/xpipe_to_ssh.py --help
+   uv run --no-project --script scripts/launch.py --help
    ```
 
    Replace `xpipe-to-ssh` in every example below with
-   `uv run --no-project --script /absolute/path/to/scripts/xpipe_to_ssh.py`.
+   `uv run --no-project --script /absolute/path/to/scripts/launch.py`.
    The launcher works on Windows too (no executable bit or shebang needed).
 3. If `uv` is unavailable, check for `uvx`, `pipx`, or `xpipe-to-ssh` in
    another location. If the tool is not installed at all, ask the user before

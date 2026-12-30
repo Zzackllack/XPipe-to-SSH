@@ -1,6 +1,6 @@
 [project]
 name = "xpipe-to-ssh"
-version = "1.7.0"
+version = "1.7.1"
 description = "Convert an XPipe SSH connection into a standalone OpenSSH command."
 readme = "README.md"
 license = "AGPL-3.0-only"

@@ -31,7 +31,7 @@ The workflow is [`.github/workflows/release.yml`](.github/workflows/release.yml)
 1. Make sure the version is the same in:
    - `pyproject.toml` (`[project].version`)
    - `src/xpipe_to_ssh/__init__.py` (`__version__`)
-   - `skills/xpipe-to-ssh/scripts/xpipe_to_ssh.py` (the pinned dependency)
+   - `skills/xpipe-to-ssh/scripts/launch.py` (the pinned dependency)
 
    The test suite checks the skill pin against `pyproject.toml`.
    If the skill pin points at an unreleased version, `main` is temporarily
@@ -48,11 +48,11 @@ The workflow is [`.github/workflows/release.yml`](.github/workflows/release.yml)
    ```
 
 3. Create and publish a GitHub release whose tag is `v<version>` (for example
-   `v1.7.0`). You can use the GitHub UI (**Releases → Draft a new release**)
+   `v1.7.1`). You can use the GitHub UI (**Releases → Draft a new release**)
    or:
 
    ```bash
-   git tag v1.7.0
+   git tag v1.7.1
    git push origin main --tags
    ```
 
@@ -64,8 +64,8 @@ The workflow is [`.github/workflows/release.yml`](.github/workflows/release.yml)
 5. Verify the published package and smoke-test the skill launcher:
 
    ```bash
-   uvx --from xpipe-to-ssh==1.7.0 xpipe-to-ssh --version
-   uv run --no-project --script skills/xpipe-to-ssh/scripts/xpipe_to_ssh.py --version
+   uvx --from xpipe-to-ssh==1.7.1 xpipe-to-ssh --version
+   uv run --no-project --script skills/xpipe-to-ssh/scripts/launch.py --version
    ```
 
 ## Updating the version later

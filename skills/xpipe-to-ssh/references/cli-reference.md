@@ -123,11 +123,11 @@ stdin/stderr is not a TTY or JSON is requested.
 
 ## Running without a global install
 
-The skill includes `scripts/xpipe_to_ssh.py`, a PEP 723 script pinned to the
+The skill includes `scripts/launch.py`, a PEP 723 script pinned to the
 matching PyPI release. With `uv` installed:
 
 ```bash
-uv run --no-project --script scripts/xpipe_to_ssh.py --list --shell json
+uv run --no-project --script scripts/launch.py --list --shell json
 ```
 
 uv provisions Python 3.13 and `xpipe-to-ssh` in an isolated cached

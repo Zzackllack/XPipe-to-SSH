@@ -94,7 +94,7 @@ npx skills add Zzackllack/XPipe-to-SSH --skill xpipe-to-ssh
 npx skills add Zzackllack/XPipe-to-SSH --skill xpipe-to-ssh -g   # user-wide
 ```
 
-The skill includes a PEP 723 launcher (`scripts/xpipe_to_ssh.py`) that runs
+The skill includes a PEP 723 launcher (`scripts/launch.py`) that runs
 the pinned PyPI release with `uv`, so `uv` on the machine is enough — a global
 CLI install is optional. For a manual install, copy or symlink
 `skills/xpipe-to-ssh/` into your agent's skills directory (for example
