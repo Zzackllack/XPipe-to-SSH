@@ -3,13 +3,27 @@ name = "xpipe-to-ssh"
 version = "1.7.0"
 description = "Convert an XPipe SSH connection into a standalone OpenSSH command."
 readme = "README.md"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
+authors = [{ name = "Zacklack", email = "contact@zacklack.de" }]
 requires-python = ">=3.13"
+keywords = ["xpipe", "ssh", "sftp", "openssh", "cli"]
+classifiers = [
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+]
 dependencies = [
     "pyyaml>=6.0",
     "rich>=15.0.0",
     "rich-argparse>=1.8.0",
     "xpipe-api>=0.1.34",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Zzackllack/XPipe-to-SSH"
+Repository = "https://github.com/Zzackllack/XPipe-to-SSH"
+Issues = "https://github.com/Zzackllack/XPipe-to-SSH/issues"
 
 [project.scripts]
 xpipe-to-ssh = "xpipe_to_ssh.cli:main"
@@ -21,7 +35,7 @@ dev = [
 ]
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]

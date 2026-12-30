@@ -57,3 +57,9 @@ Every new error carries its own `code`, `exit_code`, and any extra JSON
 `details()`. Do not add a branch to the CLI's error reporting: declaring a
 subclass of `ExportError` is the whole mechanism, and the code and exit status
 it reports are part of the documented output contract.
+
+## Releasing
+
+Releases are published to PyPI from GitHub release tags; see
+[PUBLISHING.md](PUBLISHING.md) for the trusted-publisher setup and version
+bump checklist.
