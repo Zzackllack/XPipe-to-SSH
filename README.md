@@ -62,6 +62,25 @@ The older `python main.py` entry point has been removed; scripts that used it
 should call the installed `xpipe-to-ssh` command or
 `python -m xpipe_to_ssh` instead.
 
+## Use as an Agent Skill
+
+The repository ships an [Agent Skills](https://agentskills.io) skill at
+[`skills/xpipe-to-ssh/SKILL.md`](skills/xpipe-to-ssh/SKILL.md) so AI coding
+agents can discover XPipe connections, generate SSH/SFTP commands, run remote
+commands, and export config using the CLI. Install it with the `skills` CLI
+(the same source powers [skills.sh](https://skills.sh)):
+
+```bash
+npx skills add Zzackllack/XPipe-to-SSH --skill xpipe-to-ssh
+npx skills add Zzackllack/XPipe-to-SSH --skill xpipe-to-ssh -g   # user-wide
+```
+
+Install the `xpipe-to-ssh` CLI itself as well; the skill assumes it is on
+`PATH`. For a manual install, copy or symlink `skills/xpipe-to-ssh/` into your
+agent's skills directory (for example `~/.claude/skills/xpipe-to-ssh` or
+`~/.agents/skills/xpipe-to-ssh`). Public skills appear on skills.sh when
+users install them through the CLI; there is no separate registry upload step.
+
 ## Usage
 
 List exportable connections:
